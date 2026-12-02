@@ -10,6 +10,7 @@
  * - Search results page tracking: view-search via useBradSearchResultsPage, and
  *   search-product-click enrichment for clicks sent through useBradSearchTracker
  * - Page visit signal tracking for conversion attribution (via cartId prop)
+ * - Logged-in customer id on every event (via customerId prop)
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -91,6 +92,11 @@ const resultsPageDetail = (bradsearchSearch, productId) => {
     return detail;
 };
 
+const toCustomerId = (value) => {
+    const id = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    return Number.isInteger(id) && id > 0 ? id : null;
+};
+
 /**
  * Initialize the analytics tracker
  */
@@ -130,6 +136,7 @@ const initializeTracker = async (config) => {
  * @param {boolean} [props.enabled=true] - Optional. Enable/disable tracking
  * @param {boolean} [props.debug] - Optional. Enable debug logging. Defaults to NODE_ENV === 'development'
  * @param {string} [props.cartId] - Optional. Cart ID for page visit signal tracking
+ * @param {number|string} [props.customerId] - Optional. Logged-in customer's id, sent on every event as customer_id
  * @param {React.ReactNode} props.children - App content
  */
 export const BradSearchAnalyticsProvider = ({
@@ -138,10 +145,13 @@ export const BradSearchAnalyticsProvider = ({
     enabled = true,
     debug = process.env.NODE_ENV === 'development',
     cartId,
+    customerId,
     children
 }) => {
     const trackerRef = useRef(null);
     const [trackerReady, setTrackerReady] = useState(false);
+    const customerIdRef = useRef(null);
+    const validCustomerId = toCustomerId(customerId);
 
     // Initialize tracker when config is available
     useEffect(() => {
@@ -164,6 +174,9 @@ export const BradSearchAnalyticsProvider = ({
 
         initializeTracker(config).then(tracker => {
             if (tracker && mounted) {
+                if (customerIdRef.current !== null) {
+                    tracker.updateIdentity({ customerId: customerIdRef.current });
+                }
                 trackerRef.current = tracker;
                 setGlobalTracker(tracker);
                 setTrackerReady(true);
@@ -175,6 +188,14 @@ export const BradSearchAnalyticsProvider = ({
             mounted = false;
         };
     }, [enabled, websiteId, scriptUrl, debug]);
+
+    useEffect(() => {
+        if (validCustomerId === null) return;
+        customerIdRef.current = validCustomerId;
+        if (trackerRef.current) {
+            trackerRef.current.updateIdentity({ customerId: validCustomerId });
+        }
+    }, [validCustomerId]);
 
     // Track page visit signals for conversion attribution
     // Fires when cartId is available and user is on a significant page (cart, checkout, success)
