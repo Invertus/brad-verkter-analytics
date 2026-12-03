@@ -78,7 +78,8 @@ const searchInAutocomplete = () => {
     return lastSent().payload;
 };
 
-const customerIdOf = (payload) => (payload.identity ? payload.identity.customerId : undefined);
+// analytics-core 1.5 hands the provider a flat payload, older versions a nested one
+const customerIdOf = (payload) => (payload.identity ? payload.identity.customerId : payload.customer_id);
 
 describe('customerId prop', () => {
     it('adds the logged-in customer id to every event', async () => {
