@@ -1,4 +1,4 @@
-import { startVisitorId } from '@bradsearch/analytics-core/consent';
+import { startVisitorId, VISITOR_COOKIE, visitorId } from '@bradsearch/analytics-core/consent';
 
 const VISITOR_MUTATION = 'mutation BradSearchVisitor($vid: String!) { bradsearchVisitor(vid: $vid) }';
 
@@ -11,6 +11,17 @@ const visitorRequest = (id) => ({
     body: JSON.stringify({ query: VISITOR_MUTATION, variables: { vid: id } })
 });
 
+// The shop may have set the cookie while a "No" landed: same delete as analytics-core's
+const dropRefusedCookie = () => {
+    if (visitorId()) return;
+    try {
+        const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+        document.cookie = `${VISITOR_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+    } catch (e) {
+        ignore(e);
+    }
+};
+
 /**
  * Ask the shop to set the visitor cookie from the server; a failed call keeps the script-set cookie
  */
@@ -18,7 +29,7 @@ export const sendVisitorCookie = (graphqlUrl, id) => {
     if (!id || !graphqlUrl || typeof fetch !== 'function') return;
 
     try {
-        fetch(graphqlUrl, visitorRequest(id)).catch(ignore);
+        fetch(graphqlUrl, visitorRequest(id)).then(dropRefusedCookie, ignore);
     } catch (e) {
         ignore(e);
     }

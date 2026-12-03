@@ -177,6 +177,31 @@ describe('visitor ID', () => {
         expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it('deletes the cookie the shop set when a "no" came while the call was out', async () => {
+        let answer;
+        global.fetch = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+        await mount();
+        const id = visitorId();
+
+        act(() => {
+            document.dispatchEvent(new CustomEvent('bradsearch-consent', { detail: { granted: false } }));
+        });
+        document.cookie = `bradsearch_vid=${id}; Path=/`;
+        await act(async () => { answer({ ok: true }); });
+
+        expect(visitorId()).toBeNull();
+        expect(document.cookie).not.toContain(`bradsearch_vid=${id}`);
+    });
+
+    it('keeps the cookie the shop set while the shopper still allows it', async () => {
+        await mount();
+        const id = visitorId();
+
+        await act(async () => {});
+
+        expect(document.cookie).toContain(`bradsearch_vid=${id}`);
+    });
+
     it('ignores a failed call', async () => {
         global.fetch = jest.fn(() => Promise.reject(new Error('offline')));
 
