@@ -214,7 +214,7 @@ How the provider handles `customerId`:
 
 ## Visitor ID
 
-Needs `@bradsearch/analytics-core` 1.5 or newer and `bradsearch/magento-extension` with the `bradsearchVisitor` GraphQL mutation. No PWA code change: the provider does it when it starts tracking.
+Needs `@bradsearch/analytics-core` 1.6 or newer and `bradsearch/magento-extension` with the `bradsearchVisitor` GraphQL mutation. No PWA code change: the provider does it when it starts tracking.
 
 - The provider calls `startVisitorId()` from `@bradsearch/analytics-core/consent` once per page load. It creates or refreshes the `bradsearch_vid` cookie when the shopper allows storage, and deletes it after a "no".
 - At the start of each visit (30 minutes without a page load) it sends `mutation { bradsearchVisitor(vid: "<id>") }` as a `POST` to `graphqlUrl` on the page's own origin. Magento answers with the same cookie for 400 days, which Safari does not cut to 7 days.

@@ -168,7 +168,7 @@ export const BradSearchAnalyticsProvider = ({
             return;
         }
 
-        startVisitor(graphqlUrl);
+        startVisitor(graphqlUrl, debug);
 
         let mounted = true;
 

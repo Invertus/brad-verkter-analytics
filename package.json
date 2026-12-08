@@ -23,7 +23,7 @@
     "react-router-dom": ">=5"
   },
   "dependencies": {
-    "@bradsearch/analytics-core": "^1.2"
+    "@bradsearch/analytics-core": "^1.6.0"
   },
   "devDependencies": {
     "@babel/cli": "^7.23.0",

@@ -1,4 +1,4 @@
-import { startVisitorId, VISITOR_COOKIE, visitorId } from '@bradsearch/analytics-core/consent';
+import { dropVisitorCookie, startVisitorId, visitorId } from '@bradsearch/analytics-core/consent';
 
 const VISITOR_MUTATION = 'mutation BradSearchVisitor($vid: String!) { bradsearchVisitor(vid: $vid) }';
 
@@ -11,15 +11,9 @@ const visitorRequest = (id) => ({
     body: JSON.stringify({ query: VISITOR_MUTATION, variables: { vid: id } })
 });
 
-// The shop may have set the cookie while a "No" landed: same delete as analytics-core's
+// The shop may have set the cookie while a "No" landed
 const dropRefusedCookie = () => {
-    if (visitorId()) return;
-    try {
-        const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-        document.cookie = `${VISITOR_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
-    } catch (e) {
-        ignore(e);
-    }
+    if (!visitorId()) dropVisitorCookie();
 };
 
 /**
@@ -36,8 +30,12 @@ export const sendVisitorCookie = (graphqlUrl, id) => {
 };
 
 /**
- * Start the visitor ID for this page; only the first call counts
+ * Start the visitor ID for this page; only the first call counts. Never throws into the shop's React tree
  */
-export const startVisitor = (graphqlUrl) => {
-    startVisitorId({ onNewVisit: id => sendVisitorCookie(graphqlUrl, id) });
+export const startVisitor = (graphqlUrl, debug = false) => {
+    try {
+        startVisitorId({ onNewVisit: id => sendVisitorCookie(graphqlUrl, id) });
+    } catch (e) {
+        if (debug) console.warn('[BradSearch Analytics] Visitor ID did not start:', e);
+    }
 };

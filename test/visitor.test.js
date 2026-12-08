@@ -221,3 +221,45 @@ describe('visitor ID', () => {
         expect(visitorId()).toMatch(UUID_V4);
     });
 });
+
+describe('a visitor ID that fails to start', () => {
+    const failingStart = () => {
+        jest.resetModules();
+        jest.doMock('@bradsearch/analytics-core/consent', () => ({
+            ...jest.requireActual('@bradsearch/analytics-core/consent'),
+            startVisitorId: () => {
+                throw new Error('storage broken');
+            }
+        }));
+    };
+
+    afterEach(() => {
+        jest.dontMock('@bradsearch/analytics-core/consent');
+    });
+
+    it('does not throw out of startVisitor, and warns only with debug', () => {
+        failingStart();
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const { startVisitor } = require('../src/visitor');
+
+        expect(() => startVisitor('/graphql')).not.toThrow();
+        expect(warn).not.toHaveBeenCalled();
+
+        expect(() => startVisitor('/graphql', true)).not.toThrow();
+        expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the shop page rendered and the tracker created', async () => {
+        failingStart();
+        React = require('react');
+        ({ render, waitFor, cleanup } = require('@testing-library/react/pure'));
+        ({ MemoryRouter } = require('react-router-dom'));
+        ({ BradSearchAnalyticsProvider, useBradSearchTracker } = require('../src/BradSearchAnalyticsProvider'));
+
+        const view = render(tree());
+        await waitFor(() => expect(useBradSearchTracker()).not.toBeNull());
+
+        expect(view.getByText('app')).toBeTruthy();
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+});
