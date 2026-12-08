@@ -11,12 +11,14 @@
  *   search-product-click enrichment for clicks sent through useBradSearchTracker
  * - Page visit signal tracking for conversion attribution (via cartId prop)
  * - Logged-in customer id on every event (via customerId prop)
+ * - Visitor ID cookie (analytics-core), set again by the shop through the bradsearchVisitor mutation
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { createTracker, UmamiProvider } from '@bradsearch/analytics-core';
-import { DEFAULT_SCRIPT_URL } from './config/constants';
+import { DEFAULT_GRAPHQL_URL, DEFAULT_SCRIPT_URL } from './config/constants';
+import { startVisitor } from './visitor';
 
 // Module-level tracker reference shared across the provider
 let globalTracker = null;
@@ -137,6 +139,7 @@ const initializeTracker = async (config) => {
  * @param {boolean} [props.debug] - Optional. Enable debug logging. Defaults to NODE_ENV === 'development'
  * @param {string} [props.cartId] - Optional. Cart ID for page visit signal tracking
  * @param {number|string} [props.customerId] - Optional. Logged-in customer's id, sent on every event as customer_id
+ * @param {string} [props.graphqlUrl] - Optional. The storefront's own GraphQL endpoint. Defaults to DEFAULT_GRAPHQL_URL. Read once: the first start on the page wins
  * @param {React.ReactNode} props.children - App content
  */
 export const BradSearchAnalyticsProvider = ({
@@ -146,6 +149,7 @@ export const BradSearchAnalyticsProvider = ({
     debug = process.env.NODE_ENV === 'development',
     cartId,
     customerId,
+    graphqlUrl = DEFAULT_GRAPHQL_URL,
     children
 }) => {
     const trackerRef = useRef(null);
@@ -163,6 +167,8 @@ export const BradSearchAnalyticsProvider = ({
             console.warn('[BradSearch Analytics] Missing websiteId. Analytics will not be initialized.');
             return;
         }
+
+        startVisitor(graphqlUrl, debug);
 
         let mounted = true;
 
