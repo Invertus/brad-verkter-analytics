@@ -31,6 +31,7 @@ function App() {
 | `enabled` | `boolean` | No | `true` | Enable/disable tracking |
 | `debug` | `boolean` | No | `NODE_ENV === 'development'` | Enable debug logging |
 | `cartId` | `string` | No | - | Cart ID for cart enrichment |
+| `customerId` | `number` | No | - | Logged-in customer's id (`customer.bradsearch_customer_id`). Every event then carries `customer_id`. Leave empty for guests |
 | `children` | `ReactNode` | Yes | - | App content |
 
 ## Magento PWA Studio Integration
@@ -166,6 +167,50 @@ const handlePress = async (...props) => {
 
 ```
 
+## Logged-in customer id
+
+Needs `bradsearch/magento-extension` with the `bradsearch_customer_id` field on the GraphQL `Customer` type. Magento returns `customer { id }` as null; this field returns the signed-in customer's own id, the same `customer_id` the server-side `order-paid` event sends. Guests get an authorization error from the `customer` query, so the query below is skipped for them.
+
+Release order: deploy the extension and clear Magento's GraphQL schema cache (`bin/magento cache:clean config`) before the PWA asks for `bradsearch_customer_id`. Until then the query errors and events go out without `customer_id`; nothing else breaks.
+
+1. In `packages/peregrine/lib/context/bradSearchAnalytics/index.js`, query the id and pass it to the provider. Call the hooks before the early `return`:
+
+```jsx
+import { gql, useQuery } from '@apollo/client';
+import { useUserContext } from '../user';
+
+const GET_BRADSEARCH_CUSTOMER_ID = gql`
+    query GetBradSearchCustomerId {
+        customer {
+            bradsearch_customer_id
+        }
+    }
+`;
+
+// inside BradSearchAnalyticsProvider
+const [{ isSignedIn }] = useUserContext();
+const { data: customerData } = useQuery(GET_BRADSEARCH_CUSTOMER_ID, {
+    skip: !isSignedIn,
+    fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first'
+});
+
+<BaseBradSearchAnalyticsProvider
+    websiteId={storeConfig.bradsearch_analytics_website_id}
+    enabled={isEnabled}
+    cartId={cartState?.cartId}
+    customerId={isSignedIn ? customerData?.customer?.bradsearch_customer_id : null}
+>
+```
+
+How the provider handles `customerId`:
+
+- empty (`undefined`, `null`, `''`, `0`): no `customer_id` is sent
+- empty after an id (sign-out, or the query still loading): the last id stays until the page reloads
+- a new id (sign-in, another customer): later events carry the new id
+- a numeric string is sent as a number
+- events sent before the id first arrives (e.g. a search URL opened directly) carry no `customer_id`
+
 ## Search results page (view-search, AI search fields)
 
 Needs `bradsearch/magento-extension` with the `bradsearch_search` field on the GraphQL `products` type.
@@ -210,11 +255,12 @@ The provider automatically tracks:
 1. **Autocomplete Product Clicks** - When users click products in autocomplete
 2. **Autocomplete Responses** - When autocomplete returns results (for impressions)
 3. **Cart Enrichment** - Associates tracking with cart ID when provided
+4. **Customer id** - With `customerId` set, every event carries `customer_id` (except the cart/checkout page-visit signals, which send only `page_name` and `cart_id`)
 
 With the search results page wired up (see below):
 
-4. **Search results page views** (`view-search`) - sent by `useBradSearchResultsPage` once per result set shown (new query, page, sort or filter): query, product ids, `ai_used` / `ai_match` and the search's `X-Request-Correlation-ID`
-5. **Search results product clicks** (`search-product-click`) - sent through `useBradSearchTracker().trackSearchProductClick()`; on a results page tracked by `useBradSearchResultsPage` the click also carries the product's `ai_match` and the search's correlation id
+5. **Search results page views** (`view-search`) - sent by `useBradSearchResultsPage` once per result set shown (new query, page, sort or filter): query, product ids, `ai_used` / `ai_match` and the search's `X-Request-Correlation-ID`
+6. **Search results product clicks** (`search-product-click`) - sent through `useBradSearchTracker().trackSearchProductClick()`; on a results page tracked by `useBradSearchResultsPage` the click also carries the product's `ai_match` and the search's correlation id
 
 ## How It Works
 
