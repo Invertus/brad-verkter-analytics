@@ -31,6 +31,8 @@ function App() {
 | `enabled` | `boolean` | No | `true` | Enable/disable tracking |
 | `debug` | `boolean` | No | `NODE_ENV === 'development'` | Enable debug logging |
 | `cartId` | `string` | No | - | Cart ID for cart enrichment |
+| `customerId` | `number` | No | - | Logged-in customer's id (`customer.bradsearch_customer_id`). Every event then carries `customer_id`. Leave empty for guests |
+| `graphqlUrl` | `string` | No | `/graphql` | The storefront's own GraphQL endpoint, used for the visitor cookie call |
 | `children` | `ReactNode` | Yes | - | App content |
 
 ## Magento PWA Studio Integration
@@ -166,6 +168,62 @@ const handlePress = async (...props) => {
 
 ```
 
+## Logged-in customer id
+
+Needs `bradsearch/magento-extension` with the `bradsearch_customer_id` field on the GraphQL `Customer` type. Magento returns `customer { id }` as null; this field returns the signed-in customer's own id, the same `customer_id` the server-side `order-paid` event sends. Guests get an authorization error from the `customer` query, so the query below is skipped for them.
+
+Release order: deploy the extension and clear Magento's GraphQL schema cache (`bin/magento cache:clean config`) before the PWA asks for `bradsearch_customer_id`. Until then the query errors and events go out without `customer_id`; nothing else breaks.
+
+1. In `packages/peregrine/lib/context/bradSearchAnalytics/index.js`, query the id and pass it to the provider. Call the hooks before the early `return`:
+
+```jsx
+import { gql, useQuery } from '@apollo/client';
+import { useUserContext } from '../user';
+
+const GET_BRADSEARCH_CUSTOMER_ID = gql`
+    query GetBradSearchCustomerId {
+        customer {
+            bradsearch_customer_id
+        }
+    }
+`;
+
+// inside BradSearchAnalyticsProvider
+const [{ isSignedIn }] = useUserContext();
+const { data: customerData } = useQuery(GET_BRADSEARCH_CUSTOMER_ID, {
+    skip: !isSignedIn,
+    fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first'
+});
+
+<BaseBradSearchAnalyticsProvider
+    websiteId={storeConfig.bradsearch_analytics_website_id}
+    enabled={isEnabled}
+    cartId={cartState?.cartId}
+    customerId={isSignedIn ? customerData?.customer?.bradsearch_customer_id : null}
+>
+```
+
+How the provider handles `customerId`:
+
+- empty (`undefined`, `null`, `''`, `0`): no `customer_id` is sent
+- empty after an id (sign-out, or the query still loading): the last id stays until the page reloads
+- a new id (sign-in, another customer): later events carry the new id
+- a numeric string is sent as a number
+- events sent before the id first arrives (e.g. a search URL opened directly) carry no `customer_id`
+
+## Visitor ID
+
+Needs `@bradsearch/analytics-core` 1.6 or newer and `bradsearch/magento-extension` with the `bradsearchVisitor` GraphQL mutation. No PWA code change: the provider does it when it starts tracking.
+
+- The provider calls `startVisitorId()` from `@bradsearch/analytics-core/consent` once per page load. It creates or refreshes the `bradsearch_vid` cookie when the shopper allows storage, and deletes it after a "no".
+- At the start of each visit (30 minutes without a page load) it sends `mutation { bradsearchVisitor(vid: "<id>") }` as a `POST` to `graphqlUrl` on the page's own origin. Magento answers with the same cookie for 400 days, which Safari does not cut to 7 days.
+- No ID (storage not allowed, or the answer still loading) means no call. A failed call is ignored: the script-set cookie stays.
+
+Release order: deploy the extension and clear Magento's GraphQL schema cache (`bin/magento cache:clean config`) first. Until then the call returns a GraphQL error, which is ignored.
+
+`/graphql` has to be served on the same host as the storefront pages (PWA Studio's default: Apollo uses `new URL('/graphql', location.origin)`), so the cookie lands on the shop's own host.
+
 ## Search results page (view-search, AI search fields)
 
 Needs `bradsearch/magento-extension` with the `bradsearch_search` field on the GraphQL `products` type.
@@ -210,11 +268,12 @@ The provider automatically tracks:
 1. **Autocomplete Product Clicks** - When users click products in autocomplete
 2. **Autocomplete Responses** - When autocomplete returns results (for impressions)
 3. **Cart Enrichment** - Associates tracking with cart ID when provided
+4. **Customer id** - With `customerId` set, every event carries `customer_id` (except the cart/checkout page-visit signals, which send only `page_name` and `cart_id`)
 
 With the search results page wired up (see below):
 
-4. **Search results page views** (`view-search`) - sent by `useBradSearchResultsPage` once per result set shown (new query, page, sort or filter): query, product ids, `ai_used` / `ai_match` and the search's `X-Request-Correlation-ID`
-5. **Search results product clicks** (`search-product-click`) - sent through `useBradSearchTracker().trackSearchProductClick()`; on a results page tracked by `useBradSearchResultsPage` the click also carries the product's `ai_match` and the search's correlation id
+5. **Search results page views** (`view-search`) - sent by `useBradSearchResultsPage` once per result set shown (new query, page, sort or filter): query, product ids, `ai_used` / `ai_match` and the search's `X-Request-Correlation-ID`
+6. **Search results product clicks** (`search-product-click`) - sent through `useBradSearchTracker().trackSearchProductClick()`; on a results page tracked by `useBradSearchResultsPage` the click also carries the product's `ai_match` and the search's correlation id
 
 ## How It Works
 
@@ -230,3 +289,4 @@ These events are dispatched by the `@bradsearch/brad-verkter-autocomplete` compo
 - `useBradSearchTracker` - Hook to access tracker instance (advanced usage)
 - `useBradSearchResultsPage` - Hook that tracks the search results page (view-search)
 - `DEFAULT_SCRIPT_URL` - Default analytics script URL
+- `DEFAULT_GRAPHQL_URL` - Default GraphQL endpoint for the visitor cookie call (`/graphql`)

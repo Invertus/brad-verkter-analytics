@@ -10,12 +10,15 @@
  * - Search results page tracking: view-search via useBradSearchResultsPage, and
  *   search-product-click enrichment for clicks sent through useBradSearchTracker
  * - Page visit signal tracking for conversion attribution (via cartId prop)
+ * - Logged-in customer id on every event (via customerId prop)
+ * - Visitor ID cookie (analytics-core), set again by the shop through the bradsearchVisitor mutation
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { createTracker, UmamiProvider } from '@bradsearch/analytics-core';
-import { DEFAULT_SCRIPT_URL } from './config/constants';
+import { DEFAULT_GRAPHQL_URL, DEFAULT_SCRIPT_URL } from './config/constants';
+import { startVisitor } from './visitor';
 
 // Module-level tracker reference shared across the provider
 let globalTracker = null;
@@ -91,6 +94,11 @@ const resultsPageDetail = (bradsearchSearch, productId) => {
     return detail;
 };
 
+const toCustomerId = (value) => {
+    const id = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    return Number.isInteger(id) && id > 0 ? id : null;
+};
+
 /**
  * Initialize the analytics tracker
  */
@@ -130,6 +138,8 @@ const initializeTracker = async (config) => {
  * @param {boolean} [props.enabled=true] - Optional. Enable/disable tracking
  * @param {boolean} [props.debug] - Optional. Enable debug logging. Defaults to NODE_ENV === 'development'
  * @param {string} [props.cartId] - Optional. Cart ID for page visit signal tracking
+ * @param {number|string} [props.customerId] - Optional. Logged-in customer's id, sent on every event as customer_id
+ * @param {string} [props.graphqlUrl] - Optional. The storefront's own GraphQL endpoint. Defaults to DEFAULT_GRAPHQL_URL. Read once: the first start on the page wins
  * @param {React.ReactNode} props.children - App content
  */
 export const BradSearchAnalyticsProvider = ({
@@ -138,10 +148,14 @@ export const BradSearchAnalyticsProvider = ({
     enabled = true,
     debug = process.env.NODE_ENV === 'development',
     cartId,
+    customerId,
+    graphqlUrl = DEFAULT_GRAPHQL_URL,
     children
 }) => {
     const trackerRef = useRef(null);
     const [trackerReady, setTrackerReady] = useState(false);
+    const customerIdRef = useRef(null);
+    const validCustomerId = toCustomerId(customerId);
 
     // Initialize tracker when config is available
     useEffect(() => {
@@ -154,6 +168,8 @@ export const BradSearchAnalyticsProvider = ({
             return;
         }
 
+        startVisitor(graphqlUrl, debug);
+
         let mounted = true;
 
         const config = {
@@ -164,6 +180,9 @@ export const BradSearchAnalyticsProvider = ({
 
         initializeTracker(config).then(tracker => {
             if (tracker && mounted) {
+                if (customerIdRef.current !== null) {
+                    tracker.updateIdentity({ customerId: customerIdRef.current });
+                }
                 trackerRef.current = tracker;
                 setGlobalTracker(tracker);
                 setTrackerReady(true);
@@ -175,6 +194,14 @@ export const BradSearchAnalyticsProvider = ({
             mounted = false;
         };
     }, [enabled, websiteId, scriptUrl, debug]);
+
+    useEffect(() => {
+        if (validCustomerId === null) return;
+        customerIdRef.current = validCustomerId;
+        if (trackerRef.current) {
+            trackerRef.current.updateIdentity({ customerId: validCustomerId });
+        }
+    }, [validCustomerId]);
 
     // Track page visit signals for conversion attribution
     // Fires when cartId is available and user is on a significant page (cart, checkout, success)
