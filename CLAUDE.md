@@ -13,15 +13,17 @@ The provider wraps the application and sets up DOM event listeners for tracking:
 - Autocomplete responses (`bradsearch-autocomplete-success` events)
 - Cart enrichment via optional `cartId` prop
 - Customer id via optional `customerId` prop: `tracker.updateIdentity({ customerId })`, so every tracked event carries `customer_id`; empty values never send or clear an id
+- Visitor ID: `startVisitorId()` from `@bradsearch/analytics-core/consent` once per page, when tracking starts; on each new visit the `bradsearchVisitor` GraphQL mutation is sent to the storefront's own `/graphql` (`graphqlUrl` prop) so Magento sets the 400-day cookie; errors are ignored
 - Search results page: `useBradSearchResultsPage` sends `view-search`; `useBradSearchTracker` adds the shown search's `ai_match` / correlation id to `search-product-click`
 
 **Key files:**
 - `src/BradSearchAnalyticsProvider.js` - Main React provider component with event listeners
-- `src/config/constants.js` - Default script URL constant
+- `src/visitor.js` - Starts the visitor ID and sends the visitor cookie mutation
+- `src/config/constants.js` - Default script URL and GraphQL endpoint constants
 
 **Data flow:**
-1. Provider receives `websiteId` prop (required) and optional `scriptUrl`, `enabled`, `cartId`, `customerId`
-2. Dynamically imports `@bradsearch/analytics-core` when enabled
+1. Provider receives `websiteId` prop (required) and optional `scriptUrl`, `enabled`, `cartId`, `customerId`, `graphqlUrl`
+2. Imports `@bradsearch/analytics-core` statically; when enabled it starts the visitor ID and creates the tracker
 3. Initializes Umami tracker with provided configuration
 4. Listens for DOM events and tracks automatically
 5. Updates cart enrichment when `cartId` changes

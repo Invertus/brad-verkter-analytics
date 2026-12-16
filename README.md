@@ -32,6 +32,7 @@ function App() {
 | `debug` | `boolean` | No | `NODE_ENV === 'development'` | Enable debug logging |
 | `cartId` | `string` | No | - | Cart ID for cart enrichment |
 | `customerId` | `number` | No | - | Logged-in customer's id (`customer.bradsearch_customer_id`). Every event then carries `customer_id`. Leave empty for guests |
+| `graphqlUrl` | `string` | No | `/graphql` | The storefront's own GraphQL endpoint, used for the visitor cookie call |
 | `children` | `ReactNode` | Yes | - | App content |
 
 ## Magento PWA Studio Integration
@@ -211,6 +212,18 @@ How the provider handles `customerId`:
 - a numeric string is sent as a number
 - events sent before the id first arrives (e.g. a search URL opened directly) carry no `customer_id`
 
+## Visitor ID
+
+Needs `@bradsearch/analytics-core` 1.6 or newer and `bradsearch/magento-extension` with the `bradsearchVisitor` GraphQL mutation. No PWA code change: the provider does it when it starts tracking.
+
+- The provider calls `startVisitorId()` from `@bradsearch/analytics-core/consent` once per page load. It creates or refreshes the `bradsearch_vid` cookie when the shopper allows storage, and deletes it after a "no".
+- At the start of each visit (30 minutes without a page load) it sends `mutation { bradsearchVisitor(vid: "<id>") }` as a `POST` to `graphqlUrl` on the page's own origin. Magento answers with the same cookie for 400 days, which Safari does not cut to 7 days.
+- No ID (storage not allowed, or the answer still loading) means no call. A failed call is ignored: the script-set cookie stays.
+
+Release order: deploy the extension and clear Magento's GraphQL schema cache (`bin/magento cache:clean config`) first. Until then the call returns a GraphQL error, which is ignored.
+
+`/graphql` has to be served on the same host as the storefront pages (PWA Studio's default: Apollo uses `new URL('/graphql', location.origin)`), so the cookie lands on the shop's own host.
+
 ## Search results page (view-search, AI search fields)
 
 Needs `bradsearch/magento-extension` with the `bradsearch_search` field on the GraphQL `products` type.
@@ -276,3 +289,4 @@ These events are dispatched by the `@bradsearch/brad-verkter-autocomplete` compo
 - `useBradSearchTracker` - Hook to access tracker instance (advanced usage)
 - `useBradSearchResultsPage` - Hook that tracks the search results page (view-search)
 - `DEFAULT_SCRIPT_URL` - Default analytics script URL
+- `DEFAULT_GRAPHQL_URL` - Default GraphQL endpoint for the visitor cookie call (`/graphql`)
